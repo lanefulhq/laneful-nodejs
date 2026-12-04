@@ -90,6 +90,7 @@ import {
   successResponseFromApi,
   updateDomainRequestToApi,
 } from '../models/index.js';
+import axios from 'axios';
 import { BaseClient, LanefulClientOptions } from './BaseClient.js';
 
 /** Host of the organization API. */
@@ -108,7 +109,7 @@ export interface LanefulOrgClientOptions extends LanefulClientOptions {
  * unsubscribe groups, webhooks, bounces and unsubscribes, API keys, usage
  * and deliverability analytics.
  *
- * It needs an `api_only` or `full_access` API key. A key scoped to one
+ * It needs an `api_only`, `read_only` or `full_access` API key. A key scoped to one
  * workspace can only call that workspace's endpoints.
  *
  * @example
@@ -121,12 +122,35 @@ export class LanefulOrgClient extends BaseClient {
   /**
    * Initialize the organization API client.
    *
-   * @param authToken - An `api_only` or `full_access` API key
+   * @param authToken - An `api_only`, `read_only` or `full_access` API key
    * @param options - Additional configuration options, including `baseUrl`
    */
   constructor(authToken: string, options: LanefulOrgClientOptions = {}) {
     const { baseUrl = DEFAULT_ORG_BASE_URL, ...rest } = options;
     super(baseUrl, authToken, rest);
+  }
+
+  /**
+   * Only GET requests are retried after a timeout or a server error: a POST, PUT, PATCH or
+   * DELETE may already have been applied (a second create would make a duplicate workspace,
+   * API key or webhook). Requests that never reached the API (connection refused, unknown
+   * host) and 429 rate-limit responses are retried for every method.
+   */
+  protected override shouldRetry(
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    error: unknown
+  ): boolean {
+    if (!this.isRetryableError(error)) {
+      return false;
+    }
+    if (method === 'GET' || !axios.isAxiosError(error)) {
+      return method === 'GET';
+    }
+    return (
+      error.code === 'ECONNREFUSED' ||
+      error.code === 'ENOTFOUND' ||
+      error.response?.status === 429
+    );
   }
 
   /**

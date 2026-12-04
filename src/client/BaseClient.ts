@@ -211,6 +211,17 @@ export abstract class BaseClient {
   }
 
   /**
+   * Determine if a failed request should be retried. The default retries every retryable
+   * error; {@link LanefulOrgClient} narrows this for requests that change data.
+   */
+  protected shouldRetry(
+    _method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    error: unknown
+  ): boolean {
+    return this.isRetryableError(error);
+  }
+
+  /**
    * Sleep for specified milliseconds.
    */
   protected async sleep(ms: number): Promise<void> {
@@ -281,7 +292,7 @@ export abstract class BaseClient {
         }
 
         // Don't retry if it's not a retryable error
-        if (!this.isRetryableError(error)) {
+        if (!this.shouldRetry(method, error)) {
           break;
         }
 
@@ -354,11 +365,17 @@ export abstract class BaseClient {
 
     // Handle API errors (400 and other 4xx/5xx)
     if (statusCode >= 400) {
-      // API spec error format: {"error": "Invalid request or unauthorized"}
+      // Most errors are {"error": "..."}; request-validation errors and unknown routes on the
+      // organization API are {"message": "..."}; a failed lane creation has both, an error
+      // code and a message.
+      const text = (value: unknown): string | undefined =>
+        typeof value === 'string' && value !== '' ? value : undefined;
+      const error = text(responseData.error);
+      const message = text(responseData.message);
       const errorMessage =
-        (responseData.error as string) ??
-        (responseData.message as string) ??
-        `HTTP ${statusCode}`;
+        error && message && error !== message
+          ? `${error}: ${message}`
+          : (error ?? message ?? `HTTP ${statusCode}`);
       throw new LanefulAPIError(errorMessage, statusCode, responseData);
     }
 

@@ -402,6 +402,67 @@ describe('organization API coverage', () => {
     });
   });
 
+  it.each([
+    [
+      400,
+      { message: 'request body has an error' },
+      'request body has an error',
+    ],
+    [
+      400,
+      { error: 'relay_auth_failed', message: 'SMTP authentication failed' },
+      'relay_auth_failed: SMTP authentication failed',
+    ],
+    [404, { code: 404, error: 'Workspace not found' }, 'Workspace not found'],
+  ])(
+    'reads the error message of a %i response',
+    async (status, data, expected) => {
+      mockedAxios.request.mockResolvedValue({ status, data });
+      await expect(client.deleteWorkspace(9)).rejects.toMatchObject({
+        constructor: LanefulAPIError,
+        statusCode: status,
+        message: expected,
+      });
+    }
+  );
+
+  describe('retries', () => {
+    const retrying = () =>
+      new LanefulOrgClient('token', { retry: { baseDelay: 1, maxDelay: 1 } });
+
+    afterEach(() => mockedAxios.isAxiosError.mockReset());
+
+    it('retries a GET after a timeout', async () => {
+      mockedAxios.isAxiosError.mockReturnValue(true);
+      mockedAxios.request
+        .mockRejectedValueOnce({ code: 'ECONNABORTED' })
+        .mockResolvedValueOnce({ status: 200, data: { workspaces: [] } });
+      await retrying().listWorkspaces();
+      expect(mockedAxios.request).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not retry a create after a timeout', async () => {
+      mockedAxios.isAxiosError.mockReturnValue(true);
+      mockedAxios.request.mockRejectedValueOnce({ code: 'ECONNABORTED' });
+      await expect(retrying().createWorkspace('w')).rejects.toThrow(
+        'Request timed out'
+      );
+      expect(mockedAxios.request).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries a create that never reached the API', async () => {
+      mockedAxios.isAxiosError.mockReturnValue(true);
+      mockedAxios.request
+        .mockRejectedValueOnce({ code: 'ECONNREFUSED' })
+        .mockResolvedValueOnce({
+          status: 200,
+          data: { workspace: { workspace_id: 1, name: 'w' } },
+        });
+      await retrying().createWorkspace('w');
+      expect(mockedAxios.request).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('returns the signing secret from createWebhook', async () => {
     mockedAxios.request.mockResolvedValue({
       status: 200,
