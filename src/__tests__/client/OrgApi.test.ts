@@ -1,5 +1,9 @@
 import axios from 'axios';
 import { LanefulClient } from '../../client/LanefulClient';
+import {
+  DEFAULT_ORG_BASE_URL,
+  LanefulOrgClient,
+} from '../../client/LanefulOrgClient';
 import { LanefulAPIError } from '../../exceptions';
 import { createWebhookEvent, DropReason } from '../../webhooks';
 
@@ -8,7 +12,7 @@ const mockedAxios = axios as jest.Mocked<typeof axios>;
 
 type Case = [
   string,
-  (c: LanefulClient) => Promise<unknown>,
+  (c: LanefulOrgClient) => Promise<unknown>,
   string,
   string,
   string,
@@ -16,13 +20,13 @@ type Case = [
 ];
 
 describe('organization API coverage', () => {
-  let client: LanefulClient;
+  let client: LanefulOrgClient;
 
   beforeEach(() => {
     jest.clearAllMocks();
     mockedAxios.create.mockReturnValue(mockedAxios);
     mockedAxios.request.mockResolvedValue({ status: 200, data: {} });
-    client = new LanefulClient('https://api.laneful.net', 'token');
+    client = new LanefulOrgClient('token');
   });
 
   const cases: Case[] = [
@@ -478,12 +482,26 @@ describe('organization API coverage', () => {
     expect(fleet.nextCursor).toBe('n');
   });
 
+  it('defaults to the organization API host', () => {
+    expect(DEFAULT_ORG_BASE_URL).toBe('https://api.laneful.net');
+    expect(mockedAxios.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ baseURL: 'https://api.laneful.net/v1' })
+    );
+  });
+
+  it('keeps organization methods off the sending client', () => {
+    const sender = new LanefulClient('https://x.send.laneful.net', 'token');
+    expect('listDomains' in sender).toBe(false);
+    expect('sendEmail' in client).toBe(false);
+  });
+
   it('sends skip_suppressions', async () => {
     mockedAxios.request.mockResolvedValue({
       status: 200,
       data: { status: 'accepted' },
     });
-    await client.sendEmail(
+    const sender = new LanefulClient('https://x.send.laneful.net', 'token');
+    await sender.sendEmail(
       {
         from: { email: 'a@example.com' },
         to: [{ email: 'b@example.com' }],

@@ -42,6 +42,33 @@ try {
 
 ## API Reference
 
+### Two clients
+
+Laneful has two APIs on different hosts, and each takes its own kind of API key, so the SDK has two clients:
+
+| Client | Host | API key type | Use it for |
+| --- | --- | --- | --- |
+| `LanefulClient` | your account's sending host, e.g. `https://your-endpoint.send.laneful.net` | `send_only` or `full_access` | sending email |
+| `LanefulOrgClient` | `https://api.laneful.net` | `api_only` or `full_access` | workspaces, lanes, tracks, domains, unsubscribe groups, webhooks, suppressions, API keys, usage and analytics |
+
+Only a `full_access` key works with both. An organization API key scoped to one workspace can only call that
+workspace's endpoints; the organization-wide ones (workspaces, lanes, tracks, usage and analytics) need a key for
+the whole organization.
+
+```typescript
+const client = new LanefulClient(sendingBaseUrl, sendKey);
+const org = new LanefulOrgClient(orgKey); // https://api.laneful.net
+```
+
+Both take the same options (`timeout`, `logger`, `retry`, `rateLimit`, `userAgent`); `LanefulOrgClient` also
+takes `baseUrl` to point it at another host, such as a test server.
+
+### Upgrading from 2.x
+
+3.0 moves every organization method (domains, unsubscribe groups, analytics and the rest) from `LanefulClient`
+to `LanefulOrgClient`. Sending is unchanged. Replace
+`new LanefulClient('https://api.laneful.net', key)` with `new LanefulOrgClient(key)`.
+
 ### LanefulClient
 
 ```typescript
@@ -308,21 +335,19 @@ await client.sendEmail({
 
 ## Domain, unsubscribe groups, and analytics
 
-These endpoints live on the organization API host. Point the client at it:
+These endpoints are on `LanefulOrgClient`, which calls the organization API host with an `api_only` or
+`full_access` key:
 
 ```typescript
-const client = new LanefulClient(
-  'https://api.laneful.net',
-  'your-auth-token'
-);
+const org = new LanefulOrgClient('your-org-api-key');
 ```
 
 ### Unsubscribe groups
 
 ```typescript
-const groups = await client.listUnsubscribeGroups(42, { limit: 50 });
-const created = await client.createUnsubscribeGroup(42, 'Newsletters');
-const updated = await client.updateUnsubscribeGroup(
+const groups = await org.listUnsubscribeGroups(42, { limit: 50 });
+const created = await org.createUnsubscribeGroup(42, 'Newsletters');
+const updated = await org.updateUnsubscribeGroup(
   42,
   created.unsubscribeGroupId,
   'Weekly Newsletters'
@@ -332,70 +357,70 @@ const updated = await client.updateUnsubscribeGroup(
 ### Domains
 
 ```typescript
-const listing = await client.listDomains(42, { limit: 50 });
-const domain = await client.createDomain(42, {
+const listing = await org.listDomains(42, { limit: 50 });
+const domain = await org.createDomain(42, {
   domain: 'mydomain.com',
   tracking: 'tracking',
   returnPath: 'return-path',
 });
-await client.getDomain(42, 'mydomain.com');
-await client.verifyDomain(42, 'mydomain.com');
+await org.getDomain(42, 'mydomain.com');
+await org.verifyDomain(42, 'mydomain.com');
 
 // Set the email track; pass "" to clear it, or omit emailTrackId to leave it unchanged
-await client.updateDomain(42, 'mydomain.com', {
+await org.updateDomain(42, 'mydomain.com', {
   emailTrackId: 'e59f0a35-05bc-4516-b585-c06f69c3e67e',
 });
 
-await client.deleteDomain(42, 'mydomain.com');
+await org.deleteDomain(42, 'mydomain.com');
 ```
 
 ### Deliverability analytics
 
 ```typescript
-const radar = await client.listDomainSpamRatioRadar({
+const radar = await org.listDomainSpamRatioRadar({
   workspaceIds: [1, 2],
   domain: 'example.com',
   startDate: '2026-09-01',
   endDate: '2026-09-08',
 });
 
-const postmaster = await client.listGooglePostmasterSpamReports({
+const postmaster = await org.listGooglePostmasterSpamReports({
   domain: 'example.com',
 });
 
-const snds = await client.listSndsReports({ ip: '203.0.113.5' });
+const snds = await org.listSndsReports({ ip: '203.0.113.5' });
 ```
 
 ### Workspaces, lanes, tracks, webhooks, suppressions and API keys
 
-The client covers the whole Organization API. Lanes are sending paths (a dedicated IP or your own SMTP relay), tracks group lanes, and an API key sends through a track. Webhooks are limited to 5 per workspace; creating one returns its signing secret, and updating one replaces it whole, so a batch mode or transformation type you leave out resets to `false` and `laneful`. A new API key's secret is only returned when it is created. For a relay lane, TLS on means TLS from the start of the connection (implicit TLS, usually port 465); leave it off for STARTTLS (usually port 587).
+`LanefulOrgClient` covers the whole Organization API. Lanes are sending paths (a dedicated IP or your own SMTP relay), tracks group lanes, and an API key sends through a track. Webhooks are limited to 5 per workspace; creating one returns its signing secret, and updating one replaces it whole, so a batch mode or transformation type you leave out resets to `false` and `laneful`. A new API key's secret is only returned when it is created. For a relay lane, TLS on means TLS from the start of the connection (implicit TLS, usually port 465); leave it off for STARTTLS (usually port 587).
 
 ```typescript
-const ws = await client.createWorkspace('Marketing');
+const ws = await org.createWorkspace('Marketing');
 
-const { laneId } = await client.createLane({
+const { laneId } = await org.createLane({
   title: 'Relay',
   relayLane: { hostname: 'smtp.example.com', username: 'user', password: 'secret', port: 465, useTls: true },
 });
-const track = await client.createTrack({ title: 'Transactional', laneIds: [laneId] });
+const track = await org.createTrack({ title: 'Transactional', laneIds: [laneId] });
 
-const hook = await client.createWebhook(ws.workspaceId, {
+const hook = await org.createWebhook(ws.workspaceId, {
   webhookUrl: 'https://example.com/hooks/laneful',
   eventTypes: ['bounce', 'drop'],
 });
 console.log(hook.signingSecret); // verify payloads with it
 
-const key = await client.createApiKey(ws.workspaceId, { name: 'Backend', trackId: track.trackId });
+const key = await org.createApiKey(ws.workspaceId, { name: 'Backend', trackId: track.trackId });
 console.log(key.key); // only returned now
 
-const bounces = await client.listBounces(ws.workspaceId, { email: 'user@example.com' });
-await client.deleteBounces(ws.workspaceId, ['user@example.com']);
-await client.deleteUnsubscribes(ws.workspaceId, ['user@example.com']);
+const bounces = await org.listBounces(ws.workspaceId, { email: 'user@example.com' });
+await org.deleteBounces(ws.workspaceId, ['user@example.com']);
+await org.deleteUnsubscribes(ws.workspaceId, ['user@example.com']);
 
-const stats = await client.getEmailStats({ granularity: 'day' });
-const fleet = await client.listDomainFleetRadar();
-const depth = await client.getQueueDepth();
-const reports = await client.listGooglePostmasterComplianceReports({ latestOnly: true });
+const stats = await org.getEmailStats({ granularity: 'day' });
+const fleet = await org.listDomainFleetRadar();
+const depth = await org.getQueueDepth();
+const reports = await org.listGooglePostmasterComplianceReports({ latestOnly: true });
 ```
 
 Email stats count events on the UTC day they happened, so a day can show more deliveries than sends. The domain fleet radar ranks every sending domain by deliverability health (worst first), and queue depth (enterprise only) shows mail waiting for delivery per track and mailbox provider. `verifyDomain` now returns each required DNS record with its status (`verified`, `missing`, `invalid` or `multiple_records`); it fails with 429 when checks are rate limited and 503 when DNS lookups are unavailable, so retry those later.
