@@ -120,6 +120,9 @@ const response = await client.sendEmail(email, {
 console.log(response.status, response.messageIds);
 ```
 
+Set `skipSuppressions` to send even to addresses on the workspace's bounce and unsubscribe suppression lists, for senders that keep their own suppression list. Sandbox mode skips validation of the emails and the API key, and returning message IDs needs exactly one recipient per email. A send that fails with HTTP 408 may already have been partly accepted: retry it with the same idempotency key.
+
+
 ### Retries and duplicate send protection
 
 The client retries every request up to 3 more times by default when it times out (default 30 seconds) or the connection fails (connection refused, DNS lookup failure), with exponential backoff starting at 1 second. HTTP error responses, including 429 and 5xx, are returned right away without a retry. Configure it with the `retry` option (`maxRetries`, `baseDelay`, `maxDelay`, `backoffMultiplier`, `jitter`).
@@ -362,6 +365,41 @@ const postmaster = await client.listGooglePostmasterSpamReports({
 
 const snds = await client.listSndsReports({ ip: '203.0.113.5' });
 ```
+
+### Workspaces, lanes, tracks, webhooks, suppressions and API keys
+
+The client covers the whole Organization API. Lanes are sending paths (a dedicated IP or your own SMTP relay), tracks group lanes, and an API key sends through a track. Webhooks are limited to 5 per workspace; creating one returns its signing secret, and updating one replaces it whole, so a batch mode or transformation type you leave out resets to `false` and `laneful`. A new API key's secret is only returned when it is created. For a relay lane, TLS on means TLS from the start of the connection (implicit TLS, usually port 465); leave it off for STARTTLS (usually port 587).
+
+```typescript
+const ws = await client.createWorkspace('Marketing');
+
+const { laneId } = await client.createLane({
+  title: 'Relay',
+  relayLane: { hostname: 'smtp.example.com', username: 'user', password: 'secret', port: 465, useTls: true },
+});
+const track = await client.createTrack({ title: 'Transactional', laneIds: [laneId] });
+
+const hook = await client.createWebhook(ws.workspaceId, {
+  webhookUrl: 'https://example.com/hooks/laneful',
+  eventTypes: ['bounce', 'drop'],
+});
+console.log(hook.signingSecret); // verify payloads with it
+
+const key = await client.createApiKey(ws.workspaceId, { name: 'Backend', trackId: track.trackId });
+console.log(key.key); // only returned now
+
+const bounces = await client.listBounces(ws.workspaceId, { email: 'user@example.com' });
+await client.deleteBounces(ws.workspaceId, ['user@example.com']);
+await client.deleteUnsubscribes(ws.workspaceId, ['user@example.com']);
+
+const stats = await client.getEmailStats({ granularity: 'day' });
+const fleet = await client.listDomainFleetRadar();
+const depth = await client.getQueueDepth();
+const reports = await client.listGooglePostmasterComplianceReports({ latestOnly: true });
+```
+
+Email stats count events on the UTC day they happened, so a day can show more deliveries than sends. The domain fleet radar ranks every sending domain by deliverability health (worst first), and queue depth (enterprise only) shows mail waiting for delivery per track and mailbox provider. `verifyDomain` now returns each required DNS record with its status (`verified`, `missing`, `invalid` or `multiple_records`); it fails with 429 when checks are rate limited and 503 when DNS lookups are unavailable, so retry those later.
+
 
 ## Error Handling
 

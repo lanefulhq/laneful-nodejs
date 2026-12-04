@@ -42,6 +42,11 @@ export interface RequestEvent extends BaseWebhookEvent {
  */
 export interface DeliveryEvent extends BaseWebhookEvent {
   event: WebhookEventType.DELIVERY;
+  /**
+   * Seconds from when Laneful accepted the email (or from its send_time, if scheduled)
+   * until delivery, including time spent on retries.
+   */
+  queue_time_sec?: number;
   /** True when the email was delivered through a relay lane. */
   relay?: boolean;
 }
@@ -78,9 +83,21 @@ export interface ClickEvent extends BaseWebhookEvent {
 /**
  * Drop event - Email dropped before sending.
  */
+/**
+ * Reasons Laneful gives for dropping an email. Other strings may be added later, so
+ * handle unknown values.
+ */
+export enum DropReason {
+  SUPPRESSED = 'suppressed',
+  INVALID_X_LANEFUL_API_HEADER = 'invalid X-Laneful-API header',
+  SMTP_LOOP = 'SMTP loop',
+  UNKNOWN = 'unknown',
+}
+
 export interface DropEvent extends BaseWebhookEvent {
   event: WebhookEventType.DROP;
-  reason: string;
+  /** One of DropReason, or a reason added after this SDK version. */
+  reason: DropReason | string;
 }
 
 /**
@@ -110,7 +127,8 @@ export interface BounceEvent extends BaseWebhookEvent {
   extended_code?: string;
   text: string;
   is_hard: boolean;
-  deliverability_issue?: string;
+  /** True when the bounce was caused on the sending side (reputation, authentication or content). */
+  deliverability_issue?: boolean;
   /** Bounce category, e.g. "Mailbox Unavailable". */
   classification?: string;
 }
@@ -163,7 +181,10 @@ export function createWebhookEvent(
       } as RequestEvent;
 
     case WebhookEventType.DELIVERY:
-      return baseEvent as DeliveryEvent;
+      return {
+        ...baseEvent,
+        queue_time_sec: data.queue_time_sec as number,
+      } as DeliveryEvent;
 
     case WebhookEventType.OPEN:
       return {
@@ -213,7 +234,7 @@ export function createWebhookEvent(
         extended_code: data.extended_code as string,
         text: (data.text as string) ?? '',
         is_hard: (data.is_hard as boolean) ?? false,
-        deliverability_issue: data.deliverability_issue as string,
+        deliverability_issue: data.deliverability_issue as boolean,
       } as BounceEvent;
 
     default:
