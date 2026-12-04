@@ -1,23 +1,20 @@
-import { LanefulClient } from 'laneful';
+import { LanefulOrgClient } from 'laneful';
 
-const baseUrl =
-  process.env.LANEFUL_ORG_BASE_URL ||
-  process.env.LANEFUL_BASE_URL ||
-  'https://api.laneful.net';
-const authToken = process.env.LANEFUL_AUTH_TOKEN;
+const baseUrl = process.env.LANEFUL_ORG_BASE_URL || 'https://api.laneful.net';
+const authToken = process.env.LANEFUL_ORG_AUTH_TOKEN;
 
 if (!authToken) {
-  console.error('Missing LANEFUL_AUTH_TOKEN');
+  console.error('Missing LANEFUL_ORG_AUTH_TOKEN');
   process.exit(1);
 }
 
-const client = new LanefulClient(baseUrl, authToken);
+const org = new LanefulOrgClient(authToken, { baseUrl });
 const today = new Date();
 const start = new Date(today);
 start.setDate(today.getDate() - 7);
 const iso = (date: Date) => date.toISOString().slice(0, 10);
 
-const radar = await client.listDomainSpamRatioRadar({
+const radar = await org.listDomainSpamRatioRadar({
   startDate: iso(start),
   endDate: iso(today),
 });
@@ -27,14 +24,14 @@ for (const entry of radar.radar) {
   );
 }
 
-const postmaster = await client.listGooglePostmasterSpamReports({
+const postmaster = await org.listGooglePostmasterSpamReports({
   domain: 'example.com',
 });
 for (const report of postmaster.spamReports) {
   console.log(`${report.date} ${report.domain}: ${report.spamRatio}%`);
 }
 
-const snds = await client.listSndsReports();
+const snds = await org.listSndsReports();
 for (const report of snds.sndsReports) {
   console.log(
     `${report.date} ${report.ip}: filter=${report.filterResult} complaint=${report.complaintRate}%`

@@ -2,9 +2,10 @@
 
 Copy `env.example` to `.env` and fill in your values.
 
-Email sending uses a send host (`LANEFUL_BASE_URL`). Domain, unsubscribe-group,
-and analytics examples use the organization API host
-(`LANEFUL_ORG_BASE_URL`, default `https://api.laneful.net`).
+Email sending uses `LanefulClient` with your sending host (`LANEFUL_BASE_URL`) and a
+`send_only` key. Domain, unsubscribe-group, and analytics examples use `LanefulOrgClient`
+with the organization API host (`LANEFUL_ORG_BASE_URL`, default `https://api.laneful.net`)
+and an `api_only` key (`LANEFUL_ORG_AUTH_TOKEN`). A `full_access` key works for both.
 
 ## Run locally
 
@@ -38,8 +39,9 @@ npx ts-node analytics.ts
 | Variable | Description |
 |----------|-------------|
 | `LANEFUL_BASE_URL` | Send host (`https://your-subdomain.z1.send.dev.laneful.net`) |
-| `LANEFUL_AUTH_TOKEN` | Auth token (send token for mail examples, org token for org APIs) |
+| `LANEFUL_AUTH_TOKEN` | `send_only` or `full_access` API key for the mail examples |
 | `LANEFUL_FROM_EMAIL` | Verified sender address |
 | `LANEFUL_TO_EMAILS` | Comma-separated recipients |
 | `LANEFUL_ORG_BASE_URL` | Organization API host (`https://api.laneful.net`) |
+| `LANEFUL_ORG_AUTH_TOKEN` | `api_only` or `full_access` API key for the org API examples |
 | `LANEFUL_WORKSPACE_ID` | Workspace ID for org API examples |

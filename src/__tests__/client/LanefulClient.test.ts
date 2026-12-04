@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { LanefulClient } from '../../client/LanefulClient';
+import { LanefulOrgClient } from '../../client/LanefulOrgClient';
 import { Email } from '../../models';
 import {
   LanefulValidationError,
@@ -298,10 +299,10 @@ describe('LanefulClient', () => {
   });
 
   describe('organization APIs', () => {
-    let client: LanefulClient;
+    let client: LanefulOrgClient;
 
     beforeEach(() => {
-      client = new LanefulClient(baseUrl, authToken);
+      client = new LanefulOrgClient(authToken, { baseUrl });
     });
 
     it('should list unsubscribe groups', async () => {
