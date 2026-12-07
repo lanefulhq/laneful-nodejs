@@ -1,5 +1,9 @@
 import axios from 'axios';
 import { LanefulClient } from '../../client/LanefulClient';
+import {
+  DEFAULT_ORG_BASE_URL,
+  LanefulOrgClient,
+} from '../../client/LanefulOrgClient';
 import { LanefulAPIError } from '../../exceptions';
 import { createWebhookEvent, DropReason } from '../../webhooks';
 
@@ -8,7 +12,7 @@ const mockedAxios = axios as jest.Mocked<typeof axios>;
 
 type Case = [
   string,
-  (c: LanefulClient) => Promise<unknown>,
+  (c: LanefulOrgClient) => Promise<unknown>,
   string,
   string,
   string,
@@ -16,13 +20,13 @@ type Case = [
 ];
 
 describe('organization API coverage', () => {
-  let client: LanefulClient;
+  let client: LanefulOrgClient;
 
   beforeEach(() => {
     jest.clearAllMocks();
     mockedAxios.create.mockReturnValue(mockedAxios);
     mockedAxios.request.mockResolvedValue({ status: 200, data: {} });
-    client = new LanefulClient('https://api.laneful.net', 'token');
+    client = new LanefulOrgClient('token');
   });
 
   const cases: Case[] = [
@@ -398,6 +402,67 @@ describe('organization API coverage', () => {
     });
   });
 
+  it.each([
+    [
+      400,
+      { message: 'request body has an error' },
+      'request body has an error',
+    ],
+    [
+      400,
+      { error: 'relay_auth_failed', message: 'SMTP authentication failed' },
+      'relay_auth_failed: SMTP authentication failed',
+    ],
+    [404, { code: 404, error: 'Workspace not found' }, 'Workspace not found'],
+  ])(
+    'reads the error message of a %i response',
+    async (status, data, expected) => {
+      mockedAxios.request.mockResolvedValue({ status, data });
+      await expect(client.deleteWorkspace(9)).rejects.toMatchObject({
+        constructor: LanefulAPIError,
+        statusCode: status,
+        message: expected,
+      });
+    }
+  );
+
+  describe('retries', () => {
+    const retrying = () =>
+      new LanefulOrgClient('token', { retry: { baseDelay: 1, maxDelay: 1 } });
+
+    afterEach(() => mockedAxios.isAxiosError.mockReset());
+
+    it('retries a GET after a timeout', async () => {
+      mockedAxios.isAxiosError.mockReturnValue(true);
+      mockedAxios.request
+        .mockRejectedValueOnce({ code: 'ECONNABORTED' })
+        .mockResolvedValueOnce({ status: 200, data: { workspaces: [] } });
+      await retrying().listWorkspaces();
+      expect(mockedAxios.request).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not retry a create after a timeout', async () => {
+      mockedAxios.isAxiosError.mockReturnValue(true);
+      mockedAxios.request.mockRejectedValueOnce({ code: 'ECONNABORTED' });
+      await expect(retrying().createWorkspace('w')).rejects.toThrow(
+        'Request timed out'
+      );
+      expect(mockedAxios.request).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries a create that never reached the API', async () => {
+      mockedAxios.isAxiosError.mockReturnValue(true);
+      mockedAxios.request
+        .mockRejectedValueOnce({ code: 'ECONNREFUSED' })
+        .mockResolvedValueOnce({
+          status: 200,
+          data: { workspace: { workspace_id: 1, name: 'w' } },
+        });
+      await retrying().createWorkspace('w');
+      expect(mockedAxios.request).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('returns the signing secret from createWebhook', async () => {
     mockedAxios.request.mockResolvedValue({
       status: 200,
@@ -478,12 +543,26 @@ describe('organization API coverage', () => {
     expect(fleet.nextCursor).toBe('n');
   });
 
+  it('defaults to the organization API host', () => {
+    expect(DEFAULT_ORG_BASE_URL).toBe('https://api.laneful.net');
+    expect(mockedAxios.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ baseURL: 'https://api.laneful.net/v1' })
+    );
+  });
+
+  it('keeps organization methods off the sending client', () => {
+    const sender = new LanefulClient('https://x.send.laneful.net', 'token');
+    expect('listDomains' in sender).toBe(false);
+    expect('sendEmail' in client).toBe(false);
+  });
+
   it('sends skip_suppressions', async () => {
     mockedAxios.request.mockResolvedValue({
       status: 200,
       data: { status: 'accepted' },
     });
-    await client.sendEmail(
+    const sender = new LanefulClient('https://x.send.laneful.net', 'token');
+    await sender.sendEmail(
       {
         from: { email: 'a@example.com' },
         to: [{ email: 'b@example.com' }],
